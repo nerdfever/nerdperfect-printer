@@ -140,3 +140,19 @@ dialog. Nothing else may be inserted into this flow.
   - **Popup console** — right-click inside the open popup → Inspect.
   - **Page console** — normal DevTools on the tab (content-script logs
     appear here).
+
+- **Regression check before every release, and after any change to
+  extraction or its guards:** `node dev/compare.js --base <last released
+  commit>`. It loads the ~45 real pages in `dev/pages.txt` (Wikipedia,
+  articles, front pages, search results) in headless Chrome and runs
+  extract.js from the base ref and from the working tree, flagging every
+  page whose result changed (`**`; `~` = the live page churned on its
+  own). Every heuristic here trades one site against another: in 1.13.3
+  the first two Wikipedia fixes quietly sent the CNN, XDA, Business
+  Insider and nerdfever.com front pages to article mode, and only this
+  comparison caught it. When fixing a page, add it to `dev/pages.txt`.
+  `--pdf URL` renders one page's printout from both versions for a look.
+  The tool installs puppeteer-core into a local cache on first run
+  (never into this folder: node_modules names starting with `_` would
+  stop Chrome loading the unpacked extension). `dev/` is not part of the
+  Web Store zip (build it with the same file list as the previous zip).
