@@ -2,8 +2,9 @@
 // Original author: Claude Opus 5.5, 2026-12-08
 //
 // Regression check for the extraction pipeline. Loads real pages in
-// headless Chrome and runs extract.js on each one twice: as committed at
-// a base git ref (default HEAD) and as it stands in the working tree. It
+// headless Chrome and runs extract.js on each one as committed at a base
+// git ref (default HEAD) and as it stands in the working tree (the base
+// runs twice, to tell a live page's own churn from a real change). It
 // reports, per page, which mode each version chose (article / fallback)
 // and what came out, and flags every page where they differ. Run it
 // before a release: a fix for one site that silently breaks another
