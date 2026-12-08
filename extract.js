@@ -470,20 +470,16 @@
         // Skip grids nested inside an already-counted card.
         if (countedCards.some((card) => card.contains(container))) continue;
 
-        const kids = Array.from(container.children).filter(
-          (el) =>
-            el.querySelector("img") &&
-            (el.textContent || "").trim().length >= 30
-        );
-        if (kids.length < 4) continue;
-        if (new Set(kids.map((el) => el.tagName)).size !== 1) continue;
+        // Not a card grid (see spGridCards in shared.js).
+        const kids = spGridCards(container);
+        if (!kids) continue;
 
         for (const kid of kids) {
           gridTextLen += (kid.textContent || "").trim().length;
           countedCards.push(kid);
         }
       }
-      if (gridTextLen > 0.35 * pageTextLen) return null;
+      if (gridTextLen > SP_LISTING_MIN_SHARE * pageTextLen) return null;
     }
 
     // Run Readability; treat any exception as a parse failure.
@@ -533,18 +529,13 @@
     // search) — same husk problem as fallback pages, same cure.
     stripFormJunk(holder.content);
 
-    // A "successful" parse where most of the text lives inside links is a
+    // A "successful" parse where much of the text lives inside links is a
     // results/listing page, not an article — Amazon searches sail past the
-    // sliver check on sheer volume (16 product titles beat 4000 chars), but
-    // no real article keeps the majority of its prose inside anchors.
+    // sliver check on sheer volume (16 product titles beat 4000 chars).
+    // Links inside running prose don't count: Wikipedia links every other
+    // noun (see SP_LISTING_LINK_MAX_DENSITY in shared.js).
     // Punt to fallback mode, which handles listing pages properly.
-    const contentLen = (holder.content.textContent || "").trim().length;
-    let linkLen = 0;
-    for (const a of holder.content.querySelectorAll("a")) {
-      linkLen += (a.textContent || "").trim().length;
-    }
-    const linkDensity = contentLen ? linkLen / contentLen : 0;
-    if (linkDensity > 0.30) return null;
+    if (spListingLinkDensity(holder.content) > SP_LISTING_LINK_MAX_DENSITY) return null;
 
     absolutizeUrls(holder.content);
     recoverLeadImage(holder);
@@ -705,14 +696,10 @@
 
       // Candidate cards: direct children that each pair an image with a
       // meaningful amount of text. Four or more siblings of the same tag
-      // doing that is a results grid, not article content.
-      const cards = Array.from(container.children).filter(
-        (el) =>
-          el.querySelector("img") &&
-          (el.textContent || "").trim().length >= 30
-      );
-      if (cards.length < 4) continue;
-      if (new Set(cards.map((el) => el.tagName)).size !== 1) continue;
+      // doing that is a results grid, not article content (spGridCards,
+      // which never takes an article's own sections for cards).
+      const cards = spGridCards(container);
+      if (!cards) continue;
 
       for (const card of cards) {
         // Everything the card had moves into a details cell; its first

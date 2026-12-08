@@ -111,6 +111,143 @@ function spFindCommentContainers(root) {
   return tops;
 }
 
+// 2026-12-08 Claude Opus 5.5: one card test for both the listing-page
+// detector (article mode) and the card retiler (fallback), now never
+// taking an article's own sections for cards.
+//
+// Does `el` hold a picture? An image whose markup declares it icon-sized
+// (width or height attribute) is not one.
+function spHasPicture(el) {
+  for (const img of el.querySelectorAll("img")) {
+    const width = Number(img.getAttribute("width")) || 0;
+    const height = Number(img.getAttribute("height")) || 0;
+
+    const declaredIcon =
+      (width > 0 && width <= SP_ICON_MAX_PX) ||
+      (height > 0 && height <= SP_ICON_MAX_PX);
+
+    if (!declaredIcon) return true;
+  }
+
+  return false;
+}
+
+// Is `el` a section of an article rather than a card? A big block whose
+// first heading is not a link, and which reads as prose or shows no
+// picture at all (see SP_SECTION_MIN_CHARS).
+function spIsArticleSection(el, chars) {
+  // Cards are small; only a big block can be a section.
+  if (chars < SP_SECTION_MIN_CHARS) return false;
+
+  // A section opens with its own heading. A linked heading is a headline
+  // or post title pointing elsewhere — that's a card.
+  const heading = el.querySelector("h1, h2, h3, h4, h5, h6");
+  if (!heading || heading.querySelector("a")) return false;
+
+  // A big block with no picture, only icons, pairs no image with its
+  // text: Wikipedia's References and External-links sections (tens of
+  // thousands of chars, a few 9-20px lock icons and logos).
+  if (!spHasPicture(el)) return true;
+
+  // Otherwise it must read as prose: front-page teasers are short; an
+  // article's paragraphs are long.
+  let proseLen = 0;
+
+  for (const p of el.querySelectorAll("p")) {
+    const len = (p.textContent || "").trim().length;
+
+    if (len >= SP_PROSE_PARAGRAPH_MIN_CHARS) proseLen += len;
+  }
+
+  return proseLen >= SP_SECTION_MIN_PROSE_SHARE * chars;
+}
+
+// The listing-grid cards among `container`'s direct children, or null if
+// they don't form a grid: 4+ same-tag siblings that each pair an image
+// with some text, and aren't article sections.
+function spGridCards(container) {
+  // Candidate cards: children with an image and a card's worth of text.
+  const cards = Array.from(container.children).filter((el) => {
+    if (!el.querySelector("img")) return false;
+
+    const chars = (el.textContent || "").trim().length;
+    if (chars < SP_CARD_MIN_CHARS) return false;
+
+    return !spIsArticleSection(el, chars);
+  });
+
+  // Too few for a grid, or a mix of tags (not a repeated template).
+  if (cards.length < SP_CARD_MIN_GRID) return null;
+
+  if (new Set(cards.map((el) => el.tagName)).size !== 1) return null;
+
+  return cards;
+}
+
+// Non-link text sitting INLINE in `block` — its own running text, not
+// counting nested blocks (a wrapper div around a column of headlines has
+// plenty of text, but none of it is prose around any one headline).
+function spInlineProseLen(block) {
+  let proseLen = 0;
+
+  const walk = (node) => {
+    for (const child of node.childNodes) {
+      // Text directly in this block's inline flow.
+      if (child.nodeType === Node.TEXT_NODE) {
+        proseLen += child.nodeValue.trim().length;
+        continue;
+      }
+
+      // Skip links (not prose) and nested blocks (their own flow).
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      if (child.tagName === "A" || SP_BLOCK_TAGS.has(child.tagName)) continue;
+
+      // Inline formatting (b, i, span...): its text is still this flow.
+      walk(child);
+    }
+  };
+
+  walk(block);
+  return proseLen;
+}
+
+// Share of `root`'s text that sits in links OUTSIDE running prose (see
+// SP_PROSE_BLOCK_MIN_CHARS): high on listing pages, low on articles,
+// however densely the article links its sentences.
+function spListingLinkDensity(root) {
+  const textLen = (node) => (node.textContent || "").trim().length;
+
+  const totalLen = textLen(root);
+  if (!totalLen) return 0;
+
+  // Inline prose of each block, computed once per block.
+  const proseLenOf = new Map();
+
+  const proseLen = (block) => {
+    if (!proseLenOf.has(block)) proseLenOf.set(block, spInlineProseLen(block));
+
+    return proseLenOf.get(block);
+  };
+
+  let listingLinkLen = 0;
+
+  for (const a of root.querySelectorAll("a")) {
+    const linkLen = textLen(a);
+    if (!linkLen) continue;
+
+    // The link's nearest block ancestor; none means no prose around it.
+    let block = a.parentElement;
+    while (block && !SP_BLOCK_TAGS.has(block.tagName)) block = block.parentElement;
+
+    // A link inside running prose is part of the article.
+    if (block && proseLen(block) >= SP_PROSE_BLOCK_MIN_CHARS) continue;
+
+    listingLinkLen += linkLen;
+  }
+
+  return listingLinkLen / totalLen;
+}
+
 // Known ad-network containers, stripped before Readability runs (and from
 // fallback renderings). Beyond wasting ink, a big injected ad unit inside
 // the article body drags down its Readability score enough to change which
@@ -222,6 +359,45 @@ var SP_IMG_FIT_MIN_HEIGHT_PX = 120;  // smaller images never win a page push
 // column silently dropped). Such pages print whole instead.
 var SP_TINY_ARTICLE_CHARS = 1200;      // parses below this are suspect...
 var SP_TINY_ARTICLE_MIN_SHARE = 0.85;  // ...unless they hold this much of the page
+
+// Listing grids (search results, shop pages): 4+ same-tag siblings that
+// each pair an image with some text — see spGridCards below. An
+// article's own SECTIONS are not cards, though: Wikipedia wraps every
+// section in <section>, so an image-rich article (Alan Turing: 8
+// sections, 122k chars) looked like an 8-card grid and printed as the
+// raw page. A section is told apart by what makes it one: a big block
+// under a heading that is NOT a link, with much of its text in long
+// paragraphs (or, like a reference list, no picture at all). Size alone
+// won't do — news front pages are grids of big blocks too (each full of
+// headlines and short teasers), and a blog's front page is a grid of
+// whole posts; both must stay listings, and their post titles are links.
+var SP_CARD_MIN_GRID = 4;              // fewer siblings than this is no grid
+var SP_CARD_MIN_CHARS = 30;            // a card carries at least this much text
+var SP_SECTION_MIN_CHARS = 1500;       // a block this big may be an article section...
+var SP_PROSE_PARAGRAPH_MIN_CHARS = 200;  // ...if paragraphs this long...
+var SP_SECTION_MIN_PROSE_SHARE = 0.3;  // ...hold this share of its text
+var SP_LISTING_MIN_SHARE = 0.35;       // grids holding this share of the page's
+                                       //   text make it a listing page
+
+// Article mode, after Readability: a parse with much of its text in
+// links is a listing page (headlines, product titles, bylines), not an
+// article — except links woven into running prose, which don't count:
+// Wikipedia links every other noun (the Cliff Booth article: 32% of its
+// text is link text, which sent it to fallback, printing the donation
+// banner and page furniture). A link is prose when its block holds at
+// least SP_PROSE_BLOCK_MIN_CHARS of NON-link text in its own inline flow
+// (beside the link, not in nested blocks). Measured on this (2026-12):
+// Wikipedia articles 0.09-0.24; news and blog articles 0-0.17; front
+// pages 0.42 (quillette.com) and 0.49 (politico.com). Wikipedia's
+// table-heavy list pages run 0.21-0.39, so the heaviest of them still
+// print as the whole page.
+var SP_PROSE_BLOCK_MIN_CHARS = 100;
+var SP_LISTING_LINK_MAX_DENSITY = 0.30;
+var SP_BLOCK_TAGS = new Set([
+  "P", "LI", "DD", "DT", "TD", "TH", "CAPTION", "FIGCAPTION", "BLOCKQUOTE",
+  "H1", "H2", "H3", "H4", "H5", "H6", "DIV", "SECTION", "ARTICLE",
+  "TABLE", "UL", "OL", "DL", "FIGURE",
+]);
 
 // Fallback/comments: interactive form machinery means nothing on paper.
 // print.css hides the controls themselves, but their husks remain —

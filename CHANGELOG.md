@@ -3,6 +3,23 @@
 All notable changes, newest first. Written entirely by Claude
 (Anthropic's AI), directed and published by [nerdfever.com](https://nerdfever.com).
 
+## 1.13.3 — 2026-12-08
+
+- Wikipedia articles print as articles again. Two listing-page tests
+  (meant for shop and search-results pages) misfired on them, so the
+  whole visible page printed instead — led by Wikipedia's donation
+  banner and page furniture:
+  - The link test counted every linked word, and Wikipedia links so
+    much of its prose that a third of a typical article is link text.
+    Links inside running sentences no longer count; links standing on
+    their own (headlines, product titles, bylines) still do.
+  - The results-grid test took Wikipedia's page sections for product
+    cards: Wikipedia now wraps each section in its own element, and an
+    image-rich article has several in a row that each hold a picture.
+    An article's own sections (a long stretch of prose under a heading
+    that isn't a link) no longer count as cards. News front pages and
+    blog front pages still print as listings.
+
 ## 1.13.2 — 2026-11-17
 
 - Inline event handlers (onerror, onclick…) are stripped from the

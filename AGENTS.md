@@ -41,11 +41,23 @@ elements. Published free on the Chrome Web Store; no support offered.
   title links yet can "succeed" on text volume — seen on amazon.com and
   Google). The decision is structural and made BEFORE parsing, on the
   visible page: grids of 4+ same-tag siblings each pairing an image with
-  ≥30 chars of text, together holding >35% of the page's text, mean a
-  listing → straight to fallback. Articles that merely contain a gallery
-  fail the share test. Two guards remain after Readability: the sliver
-  check above, and link density of the parse > 0.30 (listings keep most
-  text inside links; real articles measure 0.03–0.15).
+  ≥30 chars of text (spGridCards in shared.js), together holding >35% of
+  the page's text, mean a listing → straight to fallback. Articles that
+  merely contain a gallery fail the share test. An article's own
+  sections are never cards (Wikipedia wraps each in `<section>`): a
+  ≥1500-char block whose first heading is not a link, and which has ≥30%
+  of its text in ≥200-char paragraphs or no picture beyond declared
+  icons (spIsArticleSection). A plain size cap was tried and failed:
+  news front pages (CNN, Business Insider, XDA) are grids of big headline
+  blocks too, and a blog front page (nerdfever.com) a grid of whole
+  posts — both must stay listings. Two guards remain after Readability:
+  the sliver check above, and link density of the parse > 0.30 —
+  counting only links OUTSIDE running prose (spListingLinkDensity: a
+  link whose block has ≥100 chars of non-link text in its own inline
+  flow is prose). Wikipedia articles measure 0.09–0.24 on that (0.21–0.42
+  counting every link — they printed as fallback until 1.13.3); news and
+  blog articles 0–0.17; front pages 0.42–0.49. Table-heavy Wikipedia
+  list pages (0.21–0.39) can still land in fallback.
 
 - **Article mode sees only rendered content**: the clone is pruned of
   computed-hidden elements (lockstep live/clone walk, like small-print
@@ -65,7 +77,8 @@ elements. Published free on the Chrome Web Store; no support offered.
   alongside site furniture (nav/header/footer landmarks, Amazon chrome).
 
 - **Fallback retiles results grids as cards**: 4+ same-tag siblings each
-  pairing an image with ≥30 chars of text = a listing grid; each tile
+  pairing an image with ≥30 chars of text = a listing grid (the same
+  spGridCards test as the listing detector); each tile
   becomes a thumbnail-left ruled row (`[data-sp-card]`, styled in
   print.css, unbreakable across pages — mirrored in the pagination
   atoms, spCollectAtoms in shared.js). Beats both Chrome and Printdeck
